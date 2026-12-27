@@ -2085,7 +2085,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (version != null) {
-                val shortVer = version.take(18)
+                val shortVer = version.take(14)
                 setStatusIndicator(R.color.status_ok, "TorrServe: $shortVer")
             } else {
                 setStatusIndicator(R.color.status_err, getString(R.string.status_offline))
@@ -2252,7 +2252,7 @@ class MainActivity : AppCompatActivity() {
                 ).show()
                 return@launch
             }
-            setStatusIndicator(R.color.status_ok, "TorrServe: ${version.take(18)}")
+            setStatusIndicator(R.color.status_ok, "TorrServe: ${version.take(14)}")
 
             if (lastPlayedHash.isNotBlank()) {
                 torrServeClient.stopAndRemoveTorrent(lastPlayedHash)
@@ -3439,16 +3439,60 @@ class MainActivity : AppCompatActivity() {
             "(?:^|[^\\p{L}\\p{N}])(dub|дб|дубляж|дублирован(?:ный|ная|ное|ая|ый)?|дублир\\.?|продубляж|дуб|пд)(?:$|[^\\p{L}\\p{N}])",
             RegexOption.IGNORE_CASE
         )
+        private val NON_DUB_VOICE_REGEX = Regex(
+            "(?:^|[^\\p{L}\\p{N}])(mvo|dvo|avo|многоголос\\p{L}*|двухголос\\p{L}*|одноголос\\p{L}*|авторск\\p{L}*|закадр\\p{L}*|lostfilm|кубик|kubik|hdrezka|newstudio|alexfilm|baibako|jaskier|rhs|red\\s+head\\s+sound|субтитр\\p{L}*|sub|subs|original\\s+eng)(?:$|[^\\p{L}\\p{N}])",
+            RegexOption.IGNORE_CASE
+        )
+        private val RUSSIAN_ORIGIN_REGEX = Regex(
+            "(?:^|[^\\p{L}\\p{N}])(original\\s+rus|orig\\s+rus|оригинал\\s*\\(?\\s*рус\\p{L}*\\s*\\)?|оригинал\\s+rus|россия|российск\\p{L}*|ссср|рф|беларусь)(?:$|[^\\p{L}\\p{N}])",
+            RegexOption.IGNORE_CASE
+        )
+        private val CYRILLIC_CHAR_REGEX = Regex("[А-Яа-яЁё]")
+        private val LATIN_WORD_REGEX = Regex("[A-Za-z]{3,}")
+        private val TECH_LATIN_WORDS = setOf(
+            "web", "webrip", "webdl", "bdrip", "bdremux", "remux", "hdtv", "hdtvrip",
+            "dvd", "dvdrip", "blu", "ray", "bluray", "uhd", "hdr", "avc", "hevc",
+            "xvid", "divx", "rus", "aac", "dts", "ddp", "rip", "satrip", "iptvrip",
+            "tvrip", "series", "season", "episode", "hdrip", "fhd"
+        )
 
         fun isDubbedTorrent(item: TorrentItem): Boolean {
             if (DUB_MARKER_REGEX.containsMatchIn(item.title)) return true
-            return item.voices.any { v ->
-                val lower = v.lowercase(Locale.ROOT)
-                lower.contains("дубляж") ||
-                    lower.contains("дублир") ||
-                    lower.contains("dub") ||
-                    DUB_MARKER_REGEX.containsMatchIn(v)
+            if (item.voices.any { v ->
+                    val lower = v.lowercase(Locale.ROOT)
+                    lower.contains("дубляж") ||
+                        lower.contains("дублир") ||
+                        lower.contains("dub") ||
+                        DUB_MARKER_REGEX.containsMatchIn(v)
+                }
+            ) {
+                return true
             }
+            return isRussianOriginalTorrent(item)
+        }
+
+        private fun isRussianOriginalTorrent(item: TorrentItem): Boolean {
+            if (NON_DUB_VOICE_REGEX.containsMatchIn(item.title)) return false
+            if (item.voices.any { v -> NON_DUB_VOICE_REGEX.containsMatchIn(v) }) return false
+
+            if (RUSSIAN_ORIGIN_REGEX.containsMatchIn(item.title)) return true
+            if (item.voices.any { v -> RUSSIAN_ORIGIN_REGEX.containsMatchIn(v) }) return true
+
+            // Heuristic: purely Cyrillic movie/series title before '(' or '[' with no foreign slash title & no voiceover tags
+            val headTitle = item.title
+                .substringBefore('[')
+                .substringBefore('(')
+                .trim()
+            if (headTitle.length < 3 || !CYRILLIC_CHAR_REGEX.containsMatchIn(headTitle)) {
+                return false
+            }
+            val foreignWords = LATIN_WORD_REGEX.findAll(headTitle)
+                .map { it.value.lowercase(Locale.US) }
+                .filterNot { it in TECH_LATIN_WORDS }
+                .toList()
+            if (foreignWords.isNotEmpty()) return false
+
+            return item.voices.isEmpty()
         }
     }
 }

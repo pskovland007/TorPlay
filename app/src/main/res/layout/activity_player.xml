@@ -27,7 +27,7 @@
         android:clickable="true"
         android:focusable="false" />
 
-    <!-- Variant A: Persistent Glassmorphic Corner Speed & Peers Pill (with Plasma/OLED pixel shift) -->
+    <!-- Persistent Glassmorphic Corner Speed & Peers Pill (with Plasma/OLED pixel shift) -->
     <LinearLayout
         android:id="@+id/layoutCornerStats"
         android:layout_width="wrap_content"
@@ -149,7 +149,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="28dp"
+        android:layout_marginTop="62dp"
         android:background="@drawable/bg_dialog"
         android:paddingStart="18dp"
         android:paddingTop="9dp"
@@ -160,7 +160,7 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- Full OSD Overlay (Variant 1: Center Translucent Circles + Single-Row Bottom Dock) -->
+    <!-- Full OSD Overlay (Variant 2: Top Utility Tier + Center Circles + Floating Skip Intro + Compact Bottom Tier) -->
     <FrameLayout
         android:id="@+id/layoutOsd"
         android:layout_width="match_parent"
@@ -175,41 +175,168 @@
             android:clickable="true"
             android:focusable="false" />
 
-        <!-- Top Header Bar -->
+        <!-- Top Header Bar: Title/Meta on the left + Compact Utility Pills on the right -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
             android:background="@drawable/bg_player_top_gradient"
-            android:orientation="vertical"
-            android:paddingStart="28dp"
-            android:paddingTop="18dp"
-            android:paddingEnd="28dp"
-            android:paddingBottom="24dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="24dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="22dp">
 
-            <TextView
-                android:id="@+id/tvPlayerTitle"
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvStreamInfo"
-                android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvPlayerTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStreamInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layoutTopButtons"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnPlaybackSpeed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_player_pill_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnPlayPause"
+                        android:nextFocusLeft="@+id/btnPlaybackSpeed"
+                        android:nextFocusRight="@+id/btnAudioSync"
+                        android:nextFocusUp="@+id/btnPlaybackSpeed"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/player_speed_default"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnAudioSync"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_player_pill_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnPlayPause"
+                        android:nextFocusLeft="@+id/btnPlaybackSpeed"
+                        android:nextFocusRight="@+id/btnSleepTimer"
+                        android:nextFocusUp="@+id/btnAudioSync"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/player_audio_sync_btn"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnSleepTimer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_player_pill_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnPlayPause"
+                        android:nextFocusLeft="@+id/btnAudioSync"
+                        android:nextFocusRight="@+id/btnEngineSwitch"
+                        android:nextFocusUp="@+id/btnSleepTimer"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/player_sleep_btn"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnEngineSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_player_pill_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnPlayPause"
+                        android:nextFocusLeft="@+id/btnSleepTimer"
+                        android:nextFocusRight="@+id/btnAltSources"
+                        android:nextFocusUp="@+id/btnEngineSwitch"
+                        android:paddingStart="11dp"
+                        android:paddingEnd="11dp"
+                        android:singleLine="true"
+                        android:text="@string/player_engine_switch_vlc_hw"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnAltSources"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_player_pill_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnForward"
+                        android:nextFocusLeft="@+id/btnEngineSwitch"
+                        android:nextFocusRight="@+id/btnAltSources"
+                        android:nextFocusUp="@+id/btnAltSources"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:singleLine="true"
+                        android:text="@string/player_alt_sources_btn"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
 
-        <!-- Center Variant 1 Translucent Touch/D-pad Circles -->
+        <!-- Center Translucent Touch/D-pad Circles -->
         <LinearLayout
             android:id="@+id/layoutCenterControls"
             android:layout_width="wrap_content"
@@ -220,8 +347,8 @@
 
             <TextView
                 android:id="@+id/btnRewind"
-                android:layout_width="70dp"
-                android:layout_height="70dp"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
                 android:layout_marginEnd="26dp"
                 android:background="@drawable/bg_player_circle_selector"
                 android:clickable="true"
@@ -231,16 +358,17 @@
                 android:nextFocusDown="@+id/btnAudioTrack"
                 android:nextFocusLeft="@+id/btnRewind"
                 android:nextFocusRight="@+id/btnPlayPause"
-                android:nextFocusUp="@+id/btnRewind"
-                android:text="«\n-10с"
+                android:nextFocusUp="@+id/btnPlaybackSpeed"
+                android:text="«
+-10с"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnPlayPause"
-                android:layout_width="88dp"
-                android:layout_height="88dp"
+                android:layout_width="86dp"
+                android:layout_height="86dp"
                 android:background="@drawable/bg_player_circle_center_selector"
                 android:clickable="true"
                 android:focusable="true"
@@ -248,7 +376,7 @@
                 android:nextFocusDown="@+id/btnAudioBoost"
                 android:nextFocusLeft="@+id/btnRewind"
                 android:nextFocusRight="@+id/btnForward"
-                android:nextFocusUp="@+id/btnPlayPause"
+                android:nextFocusUp="@+id/btnSleepTimer"
                 android:text="❚❚"
                 android:textColor="#FFFFFF"
                 android:textSize="28sp"
@@ -256,25 +384,26 @@
 
             <TextView
                 android:id="@+id/btnForward"
-                android:layout_width="70dp"
-                android:layout_height="70dp"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
                 android:layout_marginStart="26dp"
                 android:background="@drawable/bg_player_circle_selector"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:lineSpacingMultiplier="0.95"
-                android:nextFocusDown="@+id/btnSubtitles"
+                android:nextFocusDown="@+id/btnSkipIntro"
                 android:nextFocusLeft="@+id/btnPlayPause"
                 android:nextFocusRight="@+id/btnForward"
-                android:nextFocusUp="@+id/btnForward"
-                android:text="»\n+10с"
+                android:nextFocusUp="@+id/btnAltSources"
+                android:text="»
++10с"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Bottom Bar: Progress + ONE Single Row of Pill Buttons (No Rewind/Forward) -->
+        <!-- Bottom Bar: Floating Skip Intro + Progress + Compact Primary Row -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -282,9 +411,32 @@
             android:background="@drawable/bg_player_bottom_gradient"
             android:orientation="vertical"
             android:paddingStart="24dp"
-            android:paddingTop="22dp"
+            android:paddingTop="18dp"
             android:paddingEnd="24dp"
             android:paddingBottom="16dp">
+
+            <!-- Floating Skip Intro (+85s) pill right above seekbar -->
+            <TextView
+                android:id="@+id/btnSkipIntro"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_gravity="end"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_player_pill_selector"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:nextFocusDown="@+id/btnResizeMode"
+                android:nextFocusLeft="@+id/btnPlayPause"
+                android:nextFocusRight="@+id/btnSkipIntro"
+                android:nextFocusUp="@+id/btnForward"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:singleLine="true"
+                android:text="@string/player_skip_intro"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <!-- Seekbar row -->
             <LinearLayout
@@ -328,7 +480,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Single-row controls dock -->
+            <!-- Compact primary bottom row (4 core buttons + series buttons when applicable) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -347,8 +499,8 @@
                     <TextView
                         android:id="@+id/btnAudioTrack"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -357,19 +509,19 @@
                         android:nextFocusLeft="@+id/btnAudioTrack"
                         android:nextFocusRight="@+id/btnAudioBoost"
                         android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_audio_short"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnAudioBoost"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -378,187 +530,61 @@
                         android:nextFocusLeft="@+id/btnAudioTrack"
                         android:nextFocusRight="@+id/btnSubtitles"
                         android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_boost_off"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnSkipIntro"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnSkipIntro"
-                        android:nextFocusLeft="@+id/btnAudioBoost"
-                        android:nextFocusRight="@+id/btnSubtitles"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:singleLine="true"
-                        android:text="@string/player_skip_intro"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnSubtitles"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:nextFocusDown="@+id/btnSubtitles"
-                        android:nextFocusLeft="@+id/btnSkipIntro"
-                        android:nextFocusRight="@+id/btnPlaybackSpeed"
+                        android:nextFocusLeft="@+id/btnAudioBoost"
+                        android:nextFocusRight="@+id/btnResizeMode"
                         android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_sub_btn"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnPlaybackSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnPlaybackSpeed"
-                        android:nextFocusLeft="@+id/btnSubtitles"
-                        android:nextFocusRight="@+id/btnAudioSync"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:singleLine="true"
-                        android:text="@string/player_speed_default"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnAudioSync"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnAudioSync"
-                        android:nextFocusLeft="@+id/btnPlaybackSpeed"
-                        android:nextFocusRight="@+id/btnSleepTimer"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:singleLine="true"
-                        android:text="@string/player_audio_sync_btn"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnSleepTimer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnSleepTimer"
-                        android:nextFocusLeft="@+id/btnAudioSync"
-                        android:nextFocusRight="@+id/btnResizeMode"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:singleLine="true"
-                        android:text="@string/player_sleep_btn"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnResizeMode"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:nextFocusDown="@+id/btnResizeMode"
                         android:nextFocusLeft="@+id/btnSubtitles"
-                        android:nextFocusRight="@+id/btnEngineSwitch"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:nextFocusRight="@+id/btnEpisodes"
+                        android:nextFocusUp="@+id/btnSkipIntro"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_resize_fit"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnEngineSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnEngineSwitch"
-                        android:nextFocusLeft="@+id/btnResizeMode"
-                        android:nextFocusRight="@+id/btnAltSources"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
-                        android:singleLine="true"
-                        android:text="@string/player_engine_switch_vlc_hw"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnAltSources"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_player_pill_selector"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:nextFocusDown="@+id/btnAltSources"
-                        android:nextFocusLeft="@+id/btnEngineSwitch"
-                        android:nextFocusRight="@+id/btnEpisodes"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
-                        android:singleLine="true"
-                        android:text="@string/player_alt_sources_btn"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnEpisodes"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -566,21 +592,21 @@
                         android:nextFocusDown="@+id/btnEpisodes"
                         android:nextFocusLeft="@+id/btnResizeMode"
                         android:nextFocusRight="@+id/btnNextEpisode"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:nextFocusUp="@+id/btnSkipIntro"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_episodes_btn"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btnNextEpisode"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="7dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -588,20 +614,20 @@
                         android:nextFocusDown="@+id/btnNextEpisode"
                         android:nextFocusLeft="@+id/btnEpisodes"
                         android:nextFocusRight="@+id/btnAutoNext"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:nextFocusUp="@+id/btnSkipIntro"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_next_short"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btnAutoNext"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="36dp"
                         android:background="@drawable/bg_player_pill_selector"
                         android:clickable="true"
                         android:focusable="true"
@@ -609,13 +635,13 @@
                         android:nextFocusDown="@+id/btnAutoNext"
                         android:nextFocusLeft="@+id/btnNextEpisode"
                         android:nextFocusRight="@+id/btnAutoNext"
-                        android:nextFocusUp="@+id/btnPlayPause"
-                        android:paddingStart="15dp"
-                        android:paddingEnd="15dp"
+                        android:nextFocusUp="@+id/btnSkipIntro"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
                         android:singleLine="true"
                         android:text="@string/player_auto_next_on"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
                 </LinearLayout>

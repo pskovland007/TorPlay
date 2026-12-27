@@ -82,6 +82,7 @@ class BuiltInPlayerActivity : AppCompatActivity() {
     private lateinit var storage: StorageManager
     private lateinit var playerPrefs: PlayerPrefs
     private lateinit var torrServeClient: TorrServeClient
+    private lateinit var torrServeStarter: TorrServeStarter
     private lateinit var searchEngine: SearchEngine
 
     private enum class TouchGestureMode { NONE, BRIGHTNESS, VOLUME, SEEK }
@@ -217,6 +218,15 @@ class BuiltInPlayerActivity : AppCompatActivity() {
     private var sleepTimerDeadlineMs: Long = 0L
     private var sleepAtEndOfEpisode: Boolean = false
     private var lastSleepLabelMinute: Int = -1
+
+    private var wakeRecoveryJob: Job? = null
+    private var stoppedAtMs: Long = 0L
+    private var pausedAtMs: Long = 0L
+    private var resumePositionAfterStopMs: Long = 0L
+    private var pendingWakeRecoveryPosMs: Long = 0L
+    private var wasPlayingBeforeStop: Boolean = false
+    private var needsRecoveryAfterStop: Boolean = false
+    private var needsStreamReconnectOnPlay: Boolean = false
     private var initialTorrentHash: String = ""
     private var fromHistoryLaunch: Boolean = false
     private var warnedNoHw4kForCurrent: Boolean = false
@@ -479,6 +489,7 @@ class BuiltInPlayerActivity : AppCompatActivity() {
     }
 
     private fun pausePlayback() {
+        pausedAtMs = System.currentTimeMillis()
         if (isVlcEngine()) {
             runCatching { vlcPlayer?.pause() }
         } else {
@@ -487,6 +498,26 @@ class BuiltInPlayerActivity : AppCompatActivity() {
     }
 
     private fun resumePlayback() {
+        val now = System.currentTimeMillis()
+        val pausedLong = pausedAtMs > 0L && (now - pausedAtMs) > 90_000L
+        val vlcDetached = isVlcEngine() && (!vlcViewsAttached || vlcPlayer == null)
+        val media3Idle = !isVlcEngine() && (player == null || player?.playbackState == Player.STATE_IDLE)
+
+        if (needsStreamReconnectOnPlay || pausedLong || vlcDetached || media3Idle) {
+            val targetPos = if (needsStreamReconnectOnPlay && pendingWakeRecoveryPosMs > 0L) {
+                pendingWakeRecoveryPosMs
+            } else {
+                currentPositionMs()
+                    .coerceAtLeast(pendingInitialSeekMs)
+                    .coerceAtLeast(vlcRequestedStartTimeMs)
+                    .coerceAtLeast(resumePositionAfterStopMs)
+            }
+            pausedAtMs = 0L
+            recoverPlaybackAfterSleep(targetPos)
+            return
+        }
+
+        pausedAtMs = 0L
         requestAudioFocus()
         if (isAudioDucked) {
             isAudioDucked = false
@@ -503,6 +534,63 @@ class BuiltInPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun recoverPlaybackAfterSleep(targetPosMs: Long) {
+        if (isFinishing || isDestroyed) return
+        val safePos = targetPosMs.coerceAtLeast(0L)
+        needsStreamReconnectOnPlay = false
+        pendingWakeRecoveryPosMs = 0L
+        wakeRecoveryJob?.cancel()
+
+        isBufferingNow = true
+        bufferingStartedAtMs = System.currentTimeMillis()
+        tvBufferingTitle.text = "Восстановление потока (${formatDuration(safePos)})…"
+        tvBufferingStats.text = "Проверка TorrServe и буферизация…"
+        btnStartFromBeginning.visibility = View.GONE
+        layoutPlayerBuffering.visibility = View.VISIBLE
+        hideOsd()
+
+        AppLogger.i("Player", "Восстановление после паузы/сна: pos=${safePos}мс, engine=$activeEngine ($title)")
+
+        wakeRecoveryJob = uiScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    torrServeStarter.ensureRunningSmart(this@BuiltInPlayerActivity, allowUiFallback = false)
+                }
+                var activeHash = torrentHash
+                val hasInfo = if (activeHash.isNotBlank()) {
+                    runCatching { torrServeClient.getTorrentInfo(activeHash) }.getOrNull() != null
+                } else {
+                    false
+                }
+                if (!hasInfo && link.isNotBlank()) {
+                    val readded = runCatching { torrServeClient.addTorrent(link, title) }.getOrNull()
+                    if (readded != null && readded.hash.isNotBlank()) {
+                        activeHash = readded.hash
+                        torrentHash = readded.hash
+                        val fname = episodeLabel.ifBlank { "$title.mkv" }
+                        streamUrl = torrServeClient.buildStreamUrl(activeHash, fileId, fname)
+                        AppLogger.i("Player", "Раздача повторно подключена в TorrServe после сна: $activeHash")
+                    }
+                }
+                val hashOrLink = activeHash.ifBlank { link }
+                if (hashOrLink.isNotBlank()) {
+                    runCatching { torrServeClient.triggerPreload(hashOrLink, fileId) }
+                }
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+            if (isVlcEngine()) {
+                initVlcPlayer(resumePositionMs = safePos)
+            } else {
+                if (player == null) {
+                    initMedia3Player(resumePositionMs = safePos)
+                } else {
+                    prepareMedia3(streamUrl, safePos)
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -513,6 +601,7 @@ class BuiltInPlayerActivity : AppCompatActivity() {
         storage = StorageManager(this)
         playerPrefs = PlayerPrefs(this)
         torrServeClient = TorrServeClient(storage)
+        torrServeStarter = TorrServeStarter(storage, torrServeClient)
         searchEngine = SearchEngine(storage)
 
         streamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
@@ -597,19 +686,65 @@ class BuiltInPlayerActivity : AppCompatActivity() {
             mainHandler.removeCallbacks(pixelShiftRunnable)
             mainHandler.postDelayed(pixelShiftRunnable, PIXEL_SHIFT_INTERVAL_MS)
         }
+
+        if (needsRecoveryAfterStop) {
+            needsRecoveryAfterStop = false
+            val sleepMs = if (stoppedAtMs > 0L) (System.currentTimeMillis() - stoppedAtMs) else 0L
+            val targetPos = resumePositionAfterStopMs
+                .coerceAtLeast(currentPositionMs())
+                .coerceAtLeast(startPositionMs)
+
+            if (wasPlayingBeforeStop) {
+                wasPlayingBeforeStop = false
+                recoverPlaybackAfterSleep(targetPos)
+            } else {
+                // User paused before screen off: reconnect surface & stream cleanly when they tap Play
+                if (isVlcEngine() || sleepMs >= 4_000L) {
+                    needsStreamReconnectOnPlay = true
+                    pendingWakeRecoveryPosMs = targetPos
+                }
+                btnPlayPause.text = "▶"
+                showOsd()
+                if (targetPos > 1_000L) {
+                    showQuickHudMessage("⏸ Пауза (${formatDuration(targetPos)}) — нажмите ▶ для продолжения", durationMs = 3_000L)
+                }
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
         unregisterBecomingNoisyReceiver()
+        wakeRecoveryJob?.cancel()
         mainHandler.removeCallbacks(progressUpdateRunnable)
         mainHandler.removeCallbacks(osdHideRunnable)
         mainHandler.removeCallbacks(quickHudHideRunnable)
         mainHandler.removeCallbacks(nextCountdownRunnable)
         mainHandler.removeCallbacks(pixelShiftRunnable)
+
+        val livePos = currentPositionMs()
+            .coerceAtLeast(pendingInitialSeekMs)
+            .coerceAtLeast(vlcRequestedStartTimeMs)
+        if (livePos > 0L) {
+            resumePositionAfterStopMs = livePos
+        } else if (resumePositionAfterStopMs <= 0L) {
+            resumePositionAfterStopMs = startPositionMs
+        }
+        wasPlayingBeforeStop = isCurrentlyPlaying() || isBufferingNow
+        stoppedAtMs = System.currentTimeMillis()
+        needsRecoveryAfterStop = true
+
         savePlaybackProgress()
         resumeOnAudioFocusGain = false
         pausePlayback()
+
+        // Detach LibVLC views before Android destroys the SurfaceView to prevent black screen on wakeup
+        if (isVlcEngine() && vlcViewsAttached) {
+            runCatching { vlcPlayer?.stop() }
+            runCatching { vlcPlayer?.detachViews() }
+            vlcViewsAttached = false
+        }
+
         abandonAudioFocus()
         afrHelper.restoreOriginalMode(this)
     }
@@ -808,10 +943,22 @@ class BuiltInPlayerActivity : AppCompatActivity() {
             pendingInitialSeekMs = 0L
             vlcRequestedStartTimeMs = 0L
             pendingResumeSanityCheck = false
+            needsStreamReconnectOnPlay = false
+            pendingWakeRecoveryPosMs = 0L
             startPositionMs = 0L
             btnStartFromBeginning.visibility = View.GONE
-            prepareActiveMedia(streamUrl, 0L)
             showQuickHudMessage("▶ Запуск с начала")
+            val hashOrLink = torrentHash.ifBlank { link }
+            uiScope.launch {
+                withContext(Dispatchers.IO) {
+                    if (hashOrLink.isNotBlank()) {
+                        runCatching { torrServeClient.triggerPreload(hashOrLink, fileId) }
+                    }
+                }
+                if (!isFinishing && !isDestroyed) {
+                    prepareActiveMedia(streamUrl, 0L)
+                }
+            }
         }
         btnSkipIntro.setOnClickListener {
             skipIntro()
@@ -1198,34 +1345,52 @@ class BuiltInPlayerActivity : AppCompatActivity() {
             btnEpisodes.text = "${getString(R.string.player_episodes_btn)} ($posLabel)"
         }
 
-        // Dynamic single-row left/right focus routing
-        val rowButtons = mutableListOf<TextView>(
-            btnAudioTrack,
-            btnAudioBoost,
-            btnSkipIntro,
-            btnSubtitles,
+        // Two-tier D-pad focus routing (Top utility tier + Center circles + Floating Skip Intro + Bottom primary tier)
+        val topButtons = listOf(
             btnPlaybackSpeed,
             btnAudioSync,
             btnSleepTimer,
-            btnResizeMode,
             btnEngineSwitch,
             btnAltSources
         )
-        if (multi) rowButtons.add(btnEpisodes)
-        if (hasNext) rowButtons.add(btnNextEpisode)
-        if (multi) rowButtons.add(btnAutoNext)
+        for (i in topButtons.indices) {
+            val btn = topButtons[i]
+            btn.nextFocusLeftId = if (i > 0) topButtons[i - 1].id else btn.id
+            btn.nextFocusRightId = if (i < topButtons.lastIndex) topButtons[i + 1].id else btn.id
+            btn.nextFocusUpId = btn.id
+            btn.nextFocusDownId = if (i == topButtons.lastIndex) R.id.btnForward else R.id.btnPlayPause
+        }
 
-        for (i in rowButtons.indices) {
-            val btn = rowButtons[i]
-            btn.nextFocusLeftId = if (i > 0) rowButtons[i - 1].id else btn.id
-            btn.nextFocusRightId = if (i < rowButtons.lastIndex) rowButtons[i + 1].id else btn.id
-            btn.nextFocusUpId = R.id.btnPlayPause
+        val bottomButtons = mutableListOf<TextView>(
+            btnAudioTrack,
+            btnAudioBoost,
+            btnSubtitles,
+            btnResizeMode
+        )
+        if (multi) bottomButtons.add(btnEpisodes)
+        if (hasNext) bottomButtons.add(btnNextEpisode)
+        if (multi) bottomButtons.add(btnAutoNext)
+
+        for (i in bottomButtons.indices) {
+            val btn = bottomButtons[i]
+            btn.nextFocusLeftId = if (i > 0) bottomButtons[i - 1].id else btn.id
+            btn.nextFocusRightId = if (i < bottomButtons.lastIndex) bottomButtons[i + 1].id else btn.id
+            btn.nextFocusUpId = if (i >= bottomButtons.size - 2) R.id.btnSkipIntro else R.id.btnPlayPause
             btn.nextFocusDownId = btn.id
         }
 
+        btnRewind.nextFocusUpId = R.id.btnPlaybackSpeed
+        btnPlayPause.nextFocusUpId = R.id.btnSleepTimer
+        btnForward.nextFocusUpId = R.id.btnAltSources
+
         btnRewind.nextFocusDownId = R.id.btnAudioTrack
         btnPlayPause.nextFocusDownId = R.id.btnAudioBoost
-        btnForward.nextFocusDownId = R.id.btnSubtitles
+        btnForward.nextFocusDownId = R.id.btnSkipIntro
+
+        btnSkipIntro.nextFocusUpId = R.id.btnForward
+        btnSkipIntro.nextFocusLeftId = R.id.btnPlayPause
+        btnSkipIntro.nextFocusRightId = R.id.btnSkipIntro
+        btnSkipIntro.nextFocusDownId = bottomButtons.last().id
 
         updateHeaderTitle()
     }
@@ -3979,7 +4144,7 @@ class BuiltInPlayerActivity : AppCompatActivity() {
             return supported
         }
 
-        private val FOUR_K_TITLE_REGEX = Regex("\b(2160p|4k|uhd)\b", RegexOption.IGNORE_CASE)
+        private val FOUR_K_TITLE_REGEX = Regex("\\b(2160p|4k|uhd)\\b", RegexOption.IGNORE_CASE)
         private val BOOST_STEPS_DB = intArrayOf(0, 3, 6, 9, 12)
         private val BTIH_REGEX = Regex("btih:([a-zA-Z0-9]+)", RegexOption.IGNORE_CASE)
         private val YEAR_REGEX = Regex("\\b((?:19|20)\\d{2})\\b")

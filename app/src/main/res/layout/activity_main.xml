@@ -14,7 +14,7 @@
         android:paddingTop="18dp"
         android:paddingBottom="14dp">
 
-        <!-- Header row: Logo + TorrServe status + Favorite + Settings -->
+        <!-- Header row: Logo + responsive right action bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -26,137 +26,157 @@
                 android:id="@+id/tvBrand"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:singleLine="true"
                 android:text="TorPlay"
                 android:textColor="@color/text_primary"
-                android:textSize="24sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:singleLine="true"
                 android:text="TV"
                 android:textColor="@color/accent_emerald"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <View
+            <HorizontalScrollView
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:fillViewport="true"
+                android:scrollbars="none">
 
-            <LinearLayout
-                android:id="@+id/btnTorrServeStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_status_pill"
-                android:clickable="true"
-                android:descendantFocusability="blocksDescendants"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:nextFocusDown="@+id/etSearch"
-                android:nextFocusLeft="@+id/btnTorrServeStatus"
-                android:nextFocusRight="@+id/btnFavorites"
-                android:nextFocusUp="@+id/btnTorrServeStatus"
-                android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
-
-                <View
-                    android:id="@+id/viewStatusDot"
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
-                    android:layout_marginEnd="7dp"
-                    android:background="@color/status_warn" />
-
-                <TextView
-                    android:id="@+id/tvTorrServeStatus"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/status_checking"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-            </LinearLayout>
+                    android:gravity="end|center_vertical"
+                    android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/btnFavorites"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_button_selector"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:nextFocusDown="@+id/btnVoiceSearch"
-                android:nextFocusLeft="@+id/btnTorrServeStatus"
-                android:nextFocusRight="@+id/btnWatchlist"
-                android:nextFocusUp="@+id/btnFavorites"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:text="@string/btn_favorites_header"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                    <LinearLayout
+                        android:id="@+id/btnTorrServeStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_status_pill"
+                        android:clickable="true"
+                        android:descendantFocusability="blocksDescendants"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:nextFocusDown="@+id/etSearch"
+                        android:nextFocusLeft="@+id/btnTorrServeStatus"
+                        android:nextFocusRight="@+id/btnFavorites"
+                        android:nextFocusUp="@+id/btnTorrServeStatus"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp">
 
-            <TextView
-                android:id="@+id/btnWatchlist"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_button_selector"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:nextFocusDown="@+id/btnVoiceSearch"
-                android:nextFocusLeft="@+id/btnFavorites"
-                android:nextFocusRight="@+id/btnHistory"
-                android:nextFocusUp="@+id/btnWatchlist"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:text="@string/btn_watchlist_header"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                        <View
+                            android:id="@+id/viewStatusDot"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@color/status_warn" />
 
-            <TextView
-                android:id="@+id/btnHistory"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_button_selector"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:nextFocusDown="@+id/btnVoiceSearch"
-                android:nextFocusLeft="@+id/btnWatchlist"
-                android:nextFocusRight="@+id/btnSettings"
-                android:nextFocusUp="@+id/btnHistory"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:text="@string/btn_history_header"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvTorrServeStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxWidth="156dp"
+                            android:singleLine="true"
+                            android:text="@string/status_checking"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
 
-            <TextView
-                android:id="@+id/btnSettings"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_button_selector"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:nextFocusDown="@+id/btnSearch"
-                android:nextFocusLeft="@+id/btnHistory"
-                android:nextFocusRight="@+id/btnSettings"
-                android:nextFocusUp="@+id/btnSettings"
-                android:paddingStart="13dp"
-                android:paddingEnd="13dp"
-                android:text="@string/btn_settings"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnFavorites"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnVoiceSearch"
+                        android:nextFocusLeft="@+id/btnTorrServeStatus"
+                        android:nextFocusRight="@+id/btnWatchlist"
+                        android:nextFocusUp="@+id/btnFavorites"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="@string/btn_favorites_header"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnWatchlist"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnVoiceSearch"
+                        android:nextFocusLeft="@+id/btnFavorites"
+                        android:nextFocusRight="@+id/btnHistory"
+                        android:nextFocusUp="@+id/btnWatchlist"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="@string/btn_watchlist_header"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnHistory"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnVoiceSearch"
+                        android:nextFocusLeft="@+id/btnWatchlist"
+                        android:nextFocusRight="@+id/btnSettings"
+                        android:nextFocusUp="@+id/btnHistory"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:singleLine="true"
+                        android:text="@string/btn_history_header"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnSettings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_button_selector"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:nextFocusDown="@+id/btnSearch"
+                        android:nextFocusLeft="@+id/btnHistory"
+                        android:nextFocusRight="@+id/btnSettings"
+                        android:nextFocusUp="@+id/btnSettings"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:singleLine="true"
+                        android:text="@string/btn_settings"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
 
         <!-- Search bar -->

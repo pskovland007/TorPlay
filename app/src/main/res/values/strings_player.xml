@@ -40,7 +40,7 @@
     <string name="settings_hub_torrserve">TorrServe</string>
     <string name="settings_hub_system">Система</string>
     <string name="settings_btn_back">← Назад</string>
-    <string name="player_skip_intro">+85с</string>
+    <string name="player_skip_intro">+85с Пропустить заставку</string>
     <string name="player_speed_default">1.0×</string>
     <string name="player_audio_sync_btn">Синхр.</string>
     <string name="player_sleep_btn">Сон</string>
