@@ -184,6 +184,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingUpdateRelease: UpdateManager.ReleaseInfo? = null
 
     private var allResults: List<TorrentItem> = emptyList()
+    private var activePreferredYear: String = ""
     private var lastSourceName: String = ""
     private var currentFilter: QualityFilter = QualityFilter.ALL
     private var currentSort: SortMode = SortMode.SEEDS
@@ -279,7 +280,10 @@ class MainActivity : AppCompatActivity() {
                 etSearch.setText(query)
                 etSearch.setSelection(query.length)
                 updateFavoriteButtonUi()
-                performSearch(fallbackQueries = item.fallbackSearchQueries())
+                performSearch(
+                    fallbackQueries = item.fallbackSearchQueries(),
+                    preferredYear = item.year
+                )
             }
         )
         savedListsDialogHelper = SavedListsDialogHelper(
@@ -1334,7 +1338,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun findBestLiveTorrentStats(item: CatalogItem): Triple<String, Int, Int> {
-        val resp = runCatching { searchEngine.search(item.torrentSearchQuery()) }.getOrNull()
+        val resp = runCatching { searchEngine.search(item.torrentSearchQuery(), preferredYear = item.year) }.getOrNull()
         var list = resp?.items.orEmpty()
         if (list.isEmpty()) {
             val altQuery = item.title.trim()
@@ -2027,12 +2031,22 @@ class MainActivity : AppCompatActivity() {
             uhdOk && qualityOk && dubOk && camOk && seedsOk
         }
 
+        val prefYear = activePreferredYear
         val sorted = when (currentSort) {
-            SortMode.SEEDS -> filtered.sortedWith(
-                compareByDescending<TorrentItem> { it.seeds }
-                    .thenByDescending { it.createTime }
-                    .thenByDescending { it.sizeBytes }
-            )
+            SortMode.SEEDS -> if (prefYear.isNotEmpty()) {
+                filtered.sortedWith(
+                    compareByDescending<TorrentItem> { it.seeds > 0 && it.title.contains(prefYear) }
+                        .thenByDescending { it.seeds }
+                        .thenByDescending { it.createTime }
+                        .thenByDescending { it.sizeBytes }
+                )
+            } else {
+                filtered.sortedWith(
+                    compareByDescending<TorrentItem> { it.seeds }
+                        .thenByDescending { it.createTime }
+                        .thenByDescending { it.sizeBytes }
+                )
+            }
             SortMode.SIZE -> filtered.sortedWith(
                 compareByDescending<TorrentItem> { it.sizeBytes }
                     .thenByDescending { it.seeds }
@@ -2105,7 +2119,7 @@ class MainActivity : AppCompatActivity() {
         tvTorrServeStatus.text = label
     }
 
-    private fun performSearch(fallbackQueries: List<String> = emptyList()) {
+    private fun performSearch(fallbackQueries: List<String> = emptyList(), preferredYear: String = "") {
         val query = etSearch.text.toString().trim()
         if (query.isBlank()) {
             Toast.makeText(this, "Введите название фильма", Toast.LENGTH_SHORT).show()
@@ -2150,6 +2164,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val detectedTrailingYear = TRAILING_YEAR_REGEX.find(query)?.groupValues?.getOrNull(1).orEmpty()
+        activePreferredYear = preferredYear.trim()
+            .ifBlank { detectedTrailingYear }
+            .takeIf { it.length == 4 && it.all { ch -> ch.isDigit() } }
+            .orEmpty()
+
         searchJob = uiScope.launch {
             allResults = emptyList()
             currentFilter = QualityFilter.ALL
@@ -2164,25 +2184,25 @@ class MainActivity : AppCompatActivity() {
             tvEmptyMessage.text = getString(R.string.searching)
             updateDpadFocusRoutes()
 
-            var response = searchEngine.search(query)
+            var response = searchEngine.search(query, preferredYear = activePreferredYear)
             var matchedQuery = query
 
             if (response.items.isEmpty()) {
                 val retryList = LinkedHashSet<String>()
+                val withoutYear = TRAILING_YEAR_REGEX.replace(query, "").trim()
+                if (withoutYear.length >= 2 && !withoutYear.equals(query, ignoreCase = true)) {
+                    retryList.add(withoutYear)
+                }
                 for (fq in fallbackQueries) {
                     val clean = fq.trim()
                     if (clean.isNotBlank() && !clean.equals(query, ignoreCase = true)) {
                         retryList.add(clean)
                     }
                 }
-                val withoutYear = TRAILING_YEAR_REGEX.replace(query, "").trim()
-                if (withoutYear.length >= 2 && !withoutYear.equals(query, ignoreCase = true)) {
-                    retryList.add(withoutYear)
-                }
 
                 for (altQuery in retryList) {
                     tvEmptyMessage.text = "Уточняем поиск: $altQuery…"
-                    val altResp = searchEngine.search(altQuery)
+                    val altResp = searchEngine.search(altQuery, preferredYear = activePreferredYear)
                     if (altResp.items.isNotEmpty()) {
                         response = altResp
                         matchedQuery = altQuery

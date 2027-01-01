@@ -1,10 +1,14 @@
 package com.torplay.tv
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,22 +23,26 @@ import java.net.UnknownHostException
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLException
 
 class SearchEngine(private val storage: StorageManager) {
 
     private val client: OkHttpClient
-        get() = NetworkHelper.getExternalClient(storage, connectSec = 7L, readSec = 10L)
+        get() = NetworkHelper.getExternalClient(storage, connectSec = 6L, readSec = 9L)
 
     private fun probeClient(overrideConfig: NetworkHelper.NetworkConfig? = null): OkHttpClient {
-        return NetworkHelper.getExternalClient(storage, connectSec = 5L, readSec = 5L, overrideConfig = overrideConfig)
+        return NetworkHelper.getExternalClient(storage, connectSec = 5L, readSec = 6L, overrideConfig = overrideConfig)
     }
 
     private val publicJacRedMirrors = listOf(
+        "https://jac-red.ru",
         "https://jacred.xyz",
         "https://jr.maxvol.pro",
-        "https://jac.red"
+        "https://jac.red",
+        "https://jacred.pro"
     )
 
     private val fallbackRutorMirrors = listOf(
@@ -42,7 +50,7 @@ class SearchEngine(private val storage: StorageManager) {
         "http://rutor.info"
     )
 
-    suspend fun search(query: String): SearchResponse = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, preferredYear: String = ""): SearchResponse = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) {
             return@withContext SearchResponse(emptyList(), "", "Пустой запрос")
@@ -60,70 +68,126 @@ class SearchEngine(private val storage: StorageManager) {
             )
         }
 
-        val errors = mutableListOf<String>()
+        val errors = CopyOnWriteArrayList<String>()
+        val anyValidEmpty = AtomicBoolean(false)
 
-        // 1. Custom user parser (JacRed or Jackett Torznab)
+        // 1. Custom user parser (Torznab XML or JacRed/Jackett JSON)
         if (customUrl.isNotBlank()) {
             val apiKey = storage.parserApiKey
-            val customItems = if (isTorznabUrl(customUrl)) {
+            val customItems = if (isTorznabXmlUrl(customUrl)) {
                 runCatching { queryTorznab(customUrl, apiKey, cleanQuery) }
-                    .onFailure { errors.add("Jackett: ${it.message}") }
+                    .onFailure { errors.add("Jackett: ${shortError(it)}") }
                     .getOrNull()
             } else {
-                runCatching { queryJacRed(customUrl, apiKey, cleanQuery) }
-                    .onFailure { errors.add("Custom JacRed: ${it.message}") }
+                runCatching { queryJacRedSmart(client, customUrl, apiKey, cleanQuery) }
+                    .onFailure { errors.add("Свой парсер: ${shortError(it)}") }
                     .getOrNull()
             }
 
-            if (!customItems.isNullOrEmpty()) {
+            if (customItems != null) {
+                if (customItems.isNotEmpty()) {
+                    return@withContext SearchResponse(
+                        items = sortAndDeduplicate(customItems, preferredYear),
+                        sourceName = hostLabel(customUrl)
+                    )
+                } else {
+                    anyValidEmpty.set(true)
+                }
+            }
+        }
+
+        // 2. Built-in public JacRed mirrors (parallel race — first non-empty wins, slow/dead mirrors cancelled)
+        if (allowPublicJacRed) {
+            val orderedMirrors = buildOrderedPublicMirrors()
+            val winner = raceMirrors(orderedMirrors, errors, anyValidEmpty) { mirror ->
+                queryJacRedSmart(client, mirror, "", cleanQuery)
+            }
+            if (winner != null) {
+                lastWorkingJacRedMirror = winner.first
                 return@withContext SearchResponse(
-                    items = sortAndDeduplicate(customItems),
-                    sourceName = hostLabel(customUrl)
+                    items = sortAndDeduplicate(winner.second, preferredYear),
+                    sourceName = "JacRed (${hostLabel(winner.first)})"
                 )
             }
         }
 
-        // 2. Built-in public JacRed mirrors
-        if (allowPublicJacRed) {
-            for (mirror in publicJacRedMirrors) {
-                val items = runCatching { queryJacRed(mirror, "", cleanQuery) }
-                    .onFailure { errors.add("${hostLabel(mirror)}: ${it.message}") }
-                    .getOrNull()
-
-                if (!items.isNullOrEmpty()) {
-                    return@withContext SearchResponse(
-                        items = sortAndDeduplicate(items),
-                        sourceName = "JacRed (${hostLabel(mirror)})"
-                    )
-                }
-            }
-        }
-
-        // 3. Direct fallback parser (Rutor open mirrors)
+        // 3. Direct fallback parser (Rutor open mirrors in parallel)
         if (allowRutor) {
             val rutorMirrors = linkedSetOf(storage.rutorMirrorUrl).apply {
                 addAll(fallbackRutorMirrors)
-            }
-            for (mirror in rutorMirrors) {
-                val items = runCatching { queryRutorHtml(mirror, cleanQuery) }
-                    .onFailure { errors.add("${hostLabel(mirror)}: ${it.message}") }
-                    .getOrNull()
+            }.filter { it.isNotBlank() }
 
-                if (!items.isNullOrEmpty()) {
-                    return@withContext SearchResponse(
-                        items = sortAndDeduplicate(items),
-                        sourceName = "Rutor (${hostLabel(mirror)})"
-                    )
-                }
+            val rutorWinner = raceMirrors(rutorMirrors, errors, anyValidEmpty) { mirror ->
+                queryRutorHtml(mirror, cleanQuery)
+            }
+            if (rutorWinner != null) {
+                return@withContext SearchResponse(
+                    items = sortAndDeduplicate(rutorWinner.second, preferredYear),
+                    sourceName = "Rutor (${hostLabel(rutorWinner.first)})"
+                )
             }
         }
 
-        val summaryError = if (errors.isNotEmpty()) {
+        // If at least one mirror returned valid JSON/HTML with 0 items, don't mask it with another dead mirror's timeout
+        val summaryError = if (anyValidEmpty.get()) {
+            null
+        } else if (errors.isNotEmpty()) {
             "Источники не ответили (${errors.first()})"
         } else {
             null
         }
         SearchResponse(emptyList(), "", summaryError)
+    }
+
+    private suspend fun raceMirrors(
+        mirrors: List<String>,
+        errors: CopyOnWriteArrayList<String>,
+        anyValidEmpty: AtomicBoolean,
+        fetcher: (String) -> List<TorrentItem>
+    ): Pair<String, List<TorrentItem>>? = coroutineScope {
+        if (mirrors.isEmpty()) return@coroutineScope null
+        val winner = CompletableDeferred<Pair<String, List<TorrentItem>>?>()
+        val remaining = AtomicInteger(mirrors.size)
+        val jobs = mutableListOf<Job>()
+
+        for (mirror in mirrors) {
+            val job = launch(Dispatchers.IO) {
+                try {
+                    val items = fetcher(mirror)
+                    if (items.isNotEmpty()) {
+                        winner.complete(mirror to items)
+                    } else {
+                        anyValidEmpty.set(true)
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (err: Exception) {
+                    errors.add("${hostLabel(mirror)}: ${shortError(err)}")
+                } finally {
+                    if (remaining.decrementAndGet() == 0 && !winner.isCompleted) {
+                        winner.complete(null)
+                    }
+                }
+            }
+            jobs.add(job)
+        }
+
+        val result = winner.await()
+        for (job in jobs) {
+            if (job.isActive) job.cancel()
+        }
+        result
+    }
+
+    private fun buildOrderedPublicMirrors(): List<String> {
+        val pref = lastWorkingJacRedMirror
+        if (pref.isBlank() || pref !in publicJacRedMirrors) return publicJacRedMirrors
+        val out = ArrayList<String>(publicJacRedMirrors.size)
+        out.add(pref)
+        for (m in publicJacRedMirrors) {
+            if (m != pref) out.add(m)
+        }
+        return out
     }
 
     suspend fun checkMirrors(
@@ -132,150 +196,261 @@ class SearchEngine(private val storage: StorageManager) {
         rutorUrl: String,
         networkOverride: NetworkHelper.NetworkConfig? = null
     ): List<MirrorCheckResult> = withContext(Dispatchers.IO) {
-        data class ProbeTarget(val name: String, val displayUrl: String, val probeUrl: String)
-
-        val targets = mutableListOf<ProbeTarget>()
+        val probeHttp = probeClient(networkOverride)
+        val tasks = mutableListOf<suspend () -> MirrorCheckResult>()
 
         val cleanCustom = customUrl.trim().trimEnd('/')
         if (cleanCustom.isNotBlank()) {
-            val probeUrl = if (isTorznabUrl(cleanCustom)) {
-                val sep = if (cleanCustom.contains("?")) "&" else "?"
-                buildString {
-                    append(cleanCustom).append(sep).append("t=caps")
-                    if (apiKey.isNotBlank() && !cleanCustom.contains("apikey=", ignoreCase = true)) {
-                        append("&apikey=").append(URLEncoder.encode(apiKey.trim(), "UTF-8"))
-                    }
+            tasks.add {
+                if (isTorznabXmlUrl(cleanCustom)) {
+                    probeTorznabEndpoint("Свой: ${hostLabel(cleanCustom)}", cleanCustom, apiKey.trim(), probeHttp)
+                } else {
+                    probeJacRedEndpoint("Свой: ${hostLabel(cleanCustom)}", cleanCustom, apiKey.trim(), probeHttp)
                 }
-            } else {
-                buildJacRedSearchUrl(cleanCustom, apiKey.trim(), "test")
             }
-            targets.add(
-                ProbeTarget(
-                    name = "Свой: ${hostLabel(cleanCustom)}",
-                    displayUrl = cleanCustom,
-                    probeUrl = probeUrl
-                )
-            )
         }
 
         for (mirror in publicJacRedMirrors) {
-            targets.add(
-                ProbeTarget(
-                    name = "JacRed (${hostLabel(mirror)})",
-                    displayUrl = mirror,
-                    probeUrl = buildJacRedSearchUrl(mirror, "", "test")
-                )
-            )
+            tasks.add {
+                probeJacRedEndpoint("JacRed (${hostLabel(mirror)})", mirror, "", probeHttp)
+            }
         }
 
         val cleanRutor = rutorUrl.trim().trimEnd('/').ifBlank { StorageManager.DEFAULT_RUTOR_MIRROR }
-        targets.add(
-            ProbeTarget(
-                name = "Rutor (${hostLabel(cleanRutor)})",
-                displayUrl = cleanRutor,
-                probeUrl = "$cleanRutor/"
-            )
-        )
+        tasks.add {
+            probeRutorEndpoint("Rutor (${hostLabel(cleanRutor)})", cleanRutor, probeHttp)
+        }
 
         coroutineScope {
-            targets.map { target ->
-                async {
-                    probeEndpoint(target.name, target.displayUrl, target.probeUrl, networkOverride)
-                }
+            tasks.map { task ->
+                async { task() }
             }.awaitAll()
         }
     }
 
-    private fun probeEndpoint(
+    private fun probeJacRedEndpoint(
         name: String,
-        displayUrl: String,
-        probeUrl: String,
-        networkOverride: NetworkHelper.NetworkConfig? = null
+        baseUrl: String,
+        apiKey: String,
+        httpClient: OkHttpClient
     ): MirrorCheckResult {
         val started = SystemClock.elapsedRealtime()
-        val request = try {
+        return try {
+            val items = queryJacRedSmart(httpClient, baseUrl, apiKey, PROBE_QUERY)
+            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+            if (items.isNotEmpty()) {
+                MirrorCheckResult(
+                    name = name,
+                    url = baseUrl,
+                    ok = true,
+                    latencyMs = elapsed,
+                    detail = "OK (${items.size} разд.)"
+                )
+            } else {
+                MirrorCheckResult(
+                    name = name,
+                    url = baseUrl,
+                    ok = false,
+                    latencyMs = elapsed,
+                    detail = "Пусто (0 разд.)"
+                )
+            }
+        } catch (err: Exception) {
+            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+            MirrorCheckResult(
+                name = name,
+                url = baseUrl,
+                ok = false,
+                latencyMs = elapsed,
+                detail = shortError(err)
+            )
+        }
+    }
+
+    private fun probeTorznabEndpoint(
+        name: String,
+        baseUrl: String,
+        apiKey: String,
+        httpClient: OkHttpClient
+    ): MirrorCheckResult {
+        val started = SystemClock.elapsedRealtime()
+        val sep = if (baseUrl.contains("?")) "&" else "?"
+        val probeUrl = buildString {
+            append(baseUrl).append(sep).append("t=caps")
+            if (apiKey.isNotBlank() && !baseUrl.contains("apikey=", ignoreCase = true)) {
+                append("&apikey=").append(URLEncoder.encode(apiKey, "UTF-8"))
+            }
+        }
+        val req = try {
             Request.Builder()
                 .url(probeUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "*/*")
                 .build()
         } catch (_: IllegalArgumentException) {
-            return MirrorCheckResult(
-                name = name,
-                url = displayUrl,
-                ok = false,
-                latencyMs = 0L,
-                detail = "Неверный URL"
-            )
+            return MirrorCheckResult(name, baseUrl, false, 0L, "Неверный URL")
         }
-
         return try {
-            probeClient(networkOverride).newCall(request).execute().use { response ->
+            httpClient.newCall(req).execute().use { resp ->
                 val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
-                val code = response.code
-                val ok = code in 200..299
+                val body = resp.body?.string().orEmpty()
+                val ok = resp.isSuccessful && (body.contains("<caps", ignoreCase = true) || body.contains("<rss", ignoreCase = true))
+                val detail = when {
+                    ok -> "OK (Torznab)"
+                    resp.isSuccessful -> "Некорректный XML"
+                    else -> "HTTP ${resp.code}"
+                }
+                MirrorCheckResult(name, baseUrl, ok, elapsed, detail)
+            }
+        } catch (err: Exception) {
+            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+            MirrorCheckResult(name, baseUrl, false, elapsed, shortError(err))
+        }
+    }
+
+    private fun probeRutorEndpoint(
+        name: String,
+        baseUrl: String,
+        httpClient: OkHttpClient
+    ): MirrorCheckResult {
+        val started = SystemClock.elapsedRealtime()
+        val req = try {
+            Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/")
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,*/*")
+                .build()
+        } catch (_: IllegalArgumentException) {
+            return MirrorCheckResult(name, baseUrl, false, 0L, "Неверный URL")
+        }
+        return try {
+            httpClient.newCall(req).execute().use { resp ->
+                val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+                if (!resp.isSuccessful) {
+                    return@use MirrorCheckResult(name, baseUrl, false, elapsed, "HTTP ${resp.code}")
+                }
+                val html = resp.body?.string().orEmpty()
+                val looksLikeRutor = html.contains("/torrent/", ignoreCase = true) ||
+                    html.contains("rutor", ignoreCase = true)
                 MirrorCheckResult(
                     name = name,
-                    url = displayUrl,
-                    ok = ok,
+                    url = baseUrl,
+                    ok = looksLikeRutor,
                     latencyMs = elapsed,
-                    detail = if (ok) "OK" else "HTTP $code"
+                    detail = if (looksLikeRutor) "OK" else "Заглушка"
                 )
             }
         } catch (err: Exception) {
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
-            val reason = when (err) {
-                is SocketTimeoutException -> "Таймаут"
-                is UnknownHostException -> "Нет DNS / сети"
-                is SSLException -> "Ошибка SSL"
-                else -> err.message?.take(28)?.ifBlank { "Нет ответа" } ?: "Нет ответа"
-            }
-            MirrorCheckResult(
-                name = name,
-                url = displayUrl,
-                ok = false,
-                latencyMs = elapsed,
-                detail = reason
-            )
+            MirrorCheckResult(name, baseUrl, false, elapsed, shortError(err))
         }
     }
 
-    private fun isTorznabUrl(url: String): Boolean {
-        return url.contains("torznab", ignoreCase = true) ||
-            url.contains("/api/v2.0/indexers", ignoreCase = true)
+    private fun shortError(err: Throwable): String {
+        return when (err) {
+            is SocketTimeoutException -> "Таймаут"
+            is UnknownHostException -> "Нет DNS / сети"
+            is SSLException -> "Ошибка SSL"
+            else -> err.message?.take(34)?.ifBlank { "Нет ответа" } ?: "Нет ответа"
+        }
     }
 
-    private fun buildJacRedSearchUrl(baseUrl: String, apiKey: String, query: String): String {
+    private fun isTorznabXmlUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.US)
+        if (lower.contains("torznab")) return true
+        return lower.contains("/api/v2.0/indexers") && lower.contains("/results/torznab")
+    }
+
+    private fun buildJacRedV1Url(baseUrl: String, apiKey: String, query: String): String {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val normalized = baseUrl.trimEnd('/')
         return buildString {
             append(normalized)
-            if (!normalized.endsWith("/api/v1.0/torrents")) {
+            if (!normalized.contains("/api/v1.0/torrents", ignoreCase = true)) {
                 append("/api/v1.0/torrents")
             }
-            append("?search=").append(encoded)
-            if (apiKey.isNotBlank()) {
+            val sep = if (contains("?")) "&" else "?"
+            append(sep).append("search=").append(encoded)
+            if (apiKey.isNotBlank() && !contains("apikey=", ignoreCase = true)) {
                 append("&apikey=").append(URLEncoder.encode(apiKey, "UTF-8"))
             }
         }
     }
 
-    private fun queryJacRed(baseUrl: String, apiKey: String, query: String): List<TorrentItem> {
-        val url = buildJacRedSearchUrl(baseUrl, apiKey, query)
+    private fun buildJacRedV2Url(baseUrl: String, apiKey: String, query: String): String {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val normalized = baseUrl.trimEnd('/')
+        return buildString {
+            append(normalized)
+            if (!normalized.contains("/api/v2.0/indexers", ignoreCase = true)) {
+                append("/api/v2.0/indexers/all/results")
+            }
+            val sep = if (contains("?")) "&" else "?"
+            append(sep).append("Query=").append(encoded)
+            if (!contains("apikey=", ignoreCase = true)) {
+                append("&apikey=").append(URLEncoder.encode(apiKey, "UTF-8"))
+            }
+        }
+    }
 
+    private fun queryJacRedSmart(
+        httpClient: OkHttpClient,
+        baseUrl: String,
+        apiKey: String,
+        query: String
+    ): List<TorrentItem> {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val candidateUrls = when {
+            cleanBase.contains("/api/v2.0/indexers", ignoreCase = true) -> {
+                listOf(buildJacRedV2Url(cleanBase, apiKey, query))
+            }
+            cleanBase.contains("/api/v1.0/torrents", ignoreCase = true) -> {
+                listOf(buildJacRedV1Url(cleanBase, apiKey, query))
+            }
+            else -> {
+                listOf(
+                    buildJacRedV1Url(cleanBase, apiKey, query),
+                    buildJacRedV2Url(cleanBase, apiKey, query)
+                )
+            }
+        }
+
+        var lastError: Throwable? = null
+        var sawValidEmpty = false
+
+        for (url in candidateUrls) {
+            try {
+                val items = executeJacRedJsonRequest(httpClient, url)
+                if (items.isNotEmpty()) {
+                    return items
+                }
+                sawValidEmpty = true
+            } catch (err: Exception) {
+                lastError = err
+            }
+        }
+
+        if (sawValidEmpty) return emptyList()
+        throw (lastError ?: IllegalStateException("Нет ответа"))
+    }
+
+    private fun executeJacRedJsonRequest(httpClient: OkHttpClient, url: String): List<TorrentItem> {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
             .build()
 
-        client.newCall(request).execute().use { response ->
+        httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("HTTP ${response.code}")
             }
             val body = response.body?.string().orEmpty().trim()
-            if (body.isBlank() || (!body.startsWith("[") && !body.startsWith("{"))) {
-                return emptyList()
+            if (body.isBlank()) {
+                throw IllegalStateException("Пустой ответ")
+            }
+            if (!body.startsWith("[") && !body.startsWith("{")) {
+                throw IllegalStateException("HTML / заглушка")
             }
 
             val array = if (body.startsWith("[")) {
@@ -285,7 +460,7 @@ class SearchEngine(private val storage: StorageManager) {
                 root.optJSONArray("Results")
                     ?: root.optJSONArray("results")
                     ?: root.optJSONArray("torrents")
-                    ?: JSONArray()
+                    ?: throw IllegalStateException("Некорректный JSON")
             }
 
             val list = mutableListOf<TorrentItem>()
@@ -311,7 +486,7 @@ class SearchEngine(private val storage: StorageManager) {
                     detectHdr(title)
 
                 val voices = mutableListOf<String>()
-                val voicesArr = obj.optJSONArray("voices")
+                val voicesArr = obj.optJSONArray("voices") ?: obj.optJSONArray("Voices")
                 if (voicesArr != null) {
                     for (v in 0 until voicesArr.length()) {
                         val voice = voicesArr.optString(v).trim()
@@ -496,7 +671,11 @@ class SearchEngine(private val storage: StorageManager) {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
             val html = response.body?.string().orEmpty()
-            if (html.isBlank()) return emptyList()
+            if (html.isBlank()) throw IllegalStateException("Пустой ответ")
+            val looksLikeRutor = html.contains("rutor", ignoreCase = true) ||
+                html.contains("/torrent/", ignoreCase = true) ||
+                html.contains("index", ignoreCase = true)
+            if (!looksLikeRutor) throw IllegalStateException("Заглушка")
             return parseRutorRows(html)
         }
     }
@@ -689,17 +868,28 @@ class SearchEngine(private val storage: StorageManager) {
         return sign * ((hours * 60L + mins) * 60_000L)
     }
 
-    private fun sortAndDeduplicate(items: List<TorrentItem>): List<TorrentItem> {
+    private fun sortAndDeduplicate(items: List<TorrentItem>, preferredYear: String = ""): List<TorrentItem> {
+        val cleanYear = preferredYear.trim().takeIf { it.length == 4 && it.all { ch -> ch.isDigit() } }.orEmpty()
         val seen = HashSet<String>()
-        return items
-            .filter { item ->
-                val key = extractInfoHash(item.magnet).ifBlank {
-                    "${item.title.lowercase(Locale.US)}_${item.sizeBytes}"
-                }
-                seen.add(key)
+        val deduped = items.filter { item ->
+            val key = extractInfoHash(item.magnet).ifBlank {
+                "${item.title.lowercase(Locale.US)}_${item.sizeBytes}"
             }
-            .sortedWith(compareByDescending<TorrentItem> { it.seeds }.thenByDescending { it.sizeBytes })
-            .take(80)
+            seen.add(key)
+        }
+        val sorted = if (cleanYear.isNotEmpty()) {
+            deduped.sortedWith(
+                compareByDescending<TorrentItem> { it.seeds > 0 && it.title.contains(cleanYear) }
+                    .thenByDescending { it.seeds }
+                    .thenByDescending { it.sizeBytes }
+            )
+        } else {
+            deduped.sortedWith(
+                compareByDescending<TorrentItem> { it.seeds }
+                    .thenByDescending { it.sizeBytes }
+            )
+        }
+        return sorted.take(80)
     }
 
     private fun extractInfoHash(magnet: String): String {
@@ -758,8 +948,12 @@ class SearchEngine(private val storage: StorageManager) {
     }
 
     companion object {
+        private const val PROBE_QUERY = "Матрица"
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 9; MIBOX4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+        @Volatile
+        private var lastWorkingJacRedMirror: String = ""
 
         private val EPOCH_REGEX = Regex("^\\d{10,13}$")
         private val ISO_DATE_REGEX = Regex(

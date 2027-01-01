@@ -83,26 +83,24 @@ data class CatalogItem(
     }
 
     fun torrentSearchQuery(): String {
-        return if (!isSeries() && year.length == 4) {
-            "$title $year"
-        } else {
-            title
-        }
+        return title.trim()
     }
 
     fun fallbackSearchQueries(): List<String> {
         val primary = torrentSearchQuery().trim()
         val list = mutableListOf<String>()
-        val cleanTitle = title.trim()
-        if (cleanTitle.isNotBlank() && !cleanTitle.equals(primary, ignoreCase = true)) {
-            list.add(cleanTitle)
-        }
         val cleanOrig = originalTitle.trim()
         if (cleanOrig.isNotBlank() &&
             !cleanOrig.equals(primary, ignoreCase = true) &&
             list.none { it.equals(cleanOrig, ignoreCase = true) }
         ) {
             list.add(cleanOrig)
+        }
+        if (!isSeries() && year.length == 4 && primary.isNotBlank()) {
+            val withYear = "$primary $year"
+            if (list.none { it.equals(withYear, ignoreCase = true) }) {
+                list.add(withYear)
+            }
         }
         return list
     }

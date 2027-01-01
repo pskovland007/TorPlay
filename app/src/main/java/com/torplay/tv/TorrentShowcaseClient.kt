@@ -171,46 +171,72 @@ class TorrentShowcaseClient(private val storage: StorageManager) {
 
     private fun fetchJacRedQuery(baseUrl: String, apiKey: String, query: String): List<TaggedTorrent> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = buildString {
-            append(baseUrl).append("/api/v1.0/torrents?search=").append(encoded)
-            if (apiKey.isNotBlank()) {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val candidateUrls = listOf(
+            buildString {
+                append(cleanBase).append("/api/v1.0/torrents?search=").append(encoded)
+                if (apiKey.isNotBlank()) {
+                    append("&apikey=").append(URLEncoder.encode(apiKey, "UTF-8"))
+                }
+            },
+            buildString {
+                append(cleanBase).append("/api/v2.0/indexers/all/results?Query=").append(encoded)
                 append("&apikey=").append(URLEncoder.encode(apiKey, "UTF-8"))
             }
-        }
-        val req = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", "TorPlay-TV")
-            .build()
+        )
 
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HTTP ${resp.code}")
-            }
-            val raw = resp.body?.string().orEmpty().trim()
-            if (raw.isBlank() || !raw.startsWith("[")) return emptyList()
+        var lastErr: Throwable? = null
+        for (url in candidateUrls) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "TorPlay-TV")
+                    .build()
 
-            val arr = JSONArray(raw)
-            val result = mutableListOf<TaggedTorrent>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                parseJacRedObject(obj)?.let { result.add(it) }
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("HTTP ${resp.code}")
+                    }
+                    val raw = resp.body?.string().orEmpty().trim()
+                    if (raw.isBlank() || (!raw.startsWith("[") && !raw.startsWith("{"))) {
+                        throw IllegalStateException("HTML / заглушка")
+                    }
+                    val arr = if (raw.startsWith("[")) {
+                        JSONArray(raw)
+                    } else {
+                        val root = JSONObject(raw)
+                        root.optJSONArray("Results")
+                            ?: root.optJSONArray("results")
+                            ?: root.optJSONArray("torrents")
+                            ?: JSONArray()
+                    }
+                    val result = mutableListOf<TaggedTorrent>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        parseJacRedObject(obj)?.let { result.add(it) }
+                    }
+                    if (result.isNotEmpty()) return result
+                }
+            } catch (err: Exception) {
+                lastErr = err
             }
-            return result
         }
+        if (lastErr != null) throw lastErr
+        return emptyList()
     }
 
     private fun parseJacRedObject(obj: JSONObject): TaggedTorrent? {
-        val title = obj.optString("title").trim()
-        val magnet = obj.optString("magnet").trim()
-        val torrentUrl = obj.optString("link").trim()
+        val title = obj.optString("title").ifBlank { obj.optString("Title") }.trim()
+        val magnet = obj.optString("magnet").ifBlank { obj.optString("MagnetUri") }.trim()
+        val torrentUrl = obj.optString("link").ifBlank { obj.optString("Link") }.trim()
         if (title.isBlank() || (magnet.isBlank() && torrentUrl.isBlank())) return null
 
-        val sizeBytes = obj.optLong("size", 0L)
+        val sizeBytes = obj.optLong("size", obj.optLong("Size", 0L))
         val sizeText = obj.optString("sizeName").trim()
-        val seeds = obj.optInt("sid", 0).coerceAtLeast(0)
-        val peers = obj.optInt("pir", 0).coerceAtLeast(0)
-        val tracker = obj.optString("tracker").trim()
+        val seeds = obj.optInt("sid", obj.optInt("Seeders", 0)).coerceAtLeast(0)
+        val peers = obj.optInt("pir", obj.optInt("Peers", 0)).coerceAtLeast(0)
+        val tracker = obj.optString("tracker").ifBlank { obj.optString("Tracker") }.trim()
 
         val rawQuality = obj.optInt("quality", 0)
         val quality = when {
@@ -356,9 +382,11 @@ class TorrentShowcaseClient(private val storage: StorageManager) {
 
     companion object {
         private val PUBLIC_JACRED_MIRRORS = listOf(
+            "https://jac-red.ru",
             "https://jacred.xyz",
             "https://jr.maxvol.pro",
-            "https://jac.red"
+            "https://jac.red",
+            "https://jacred.pro"
         )
 
         private val DATE_PATTERNS = listOf(

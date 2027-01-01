@@ -11,8 +11,8 @@ android {
         applicationId = "com.torplay.tv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 34
-        versionName = "1.0.22"
+        versionCode = 35
+        versionName = "1.0.23"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
